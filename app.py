@@ -2,14 +2,31 @@ import pandas as pd
 import streamlit as st
 from sklearn.ensemble import RandomForestClassifier
 
+st.set_page_config(page_title="Flood Risk Detector", page_icon="🌧️", layout="wide")
+
+st.markdown("""
+<style>
+.stApp {background: linear-gradient(160deg, #0b1d33, #12395b, #0f5e73);}
+.banner {padding: 28px; border-radius: 18px; text-align: center; color: white;
+         background: linear-gradient(90deg, #0369a1, #0891b2);}
+.card {padding: 22px; border-radius: 16px; text-align: center; color: white;
+       font-size: 28px; font-weight: bold;}
+</style>
+<div class="banner"><h1>🌧️ AI Urban Flood Risk Detector</h1>
+<p>Machine learning for six Indian cities</p></div>
+""", unsafe_allow_html=True)
+
 FEATURES = ["rain_1day", "rain_3day", "rain_7day",
             "elevation", "built_up", "density"]
+COORDS = {"Mumbai": (19.076, 72.877), "Delhi": (28.614, 77.209),
+          "Chennai": (13.083, 80.270), "Pune": (18.520, 73.857),
+          "Bengaluru": (12.972, 77.595), "Jabalpur": (23.181, 79.987)}
 
 
 @st.cache_resource
 def load():
     data = pd.read_csv("flood.csv", parse_dates=["date"])
-    train = data[data["date"].dt.year <= 2021]  # same model you tested
+    train = data[data["date"].dt.year <= 2021]
     model = RandomForestClassifier(n_estimators=200, max_depth=5,
                                    min_samples_leaf=20,
                                    class_weight="balanced", random_state=42)
@@ -18,37 +35,73 @@ def load():
 
 
 data, model = load()
+info = data.groupby("city")[["elevation", "built_up", "density"]].first()
 
-st.title("AI Urban Flood Risk Detector")
-st.write("Enter recent rainfall to estimate the flood risk for a city.")
 
-city = st.selectbox("City", sorted(data["city"].unique()))
-day1 = st.number_input("Rain today (mm)", 0.0, 1000.0, 20.0)
-day3 = st.number_input("Total rain, last 3 days including today (mm)", 0.0, 2000.0, 50.0)
-day7 = st.number_input("Total rain, last 7 days including today (mm)", 0.0, 3000.0, 100.0)
+def risk_score(city, d1, d3, d7):
+    row = pd.DataFrame([[d1, d3, d7, *info.loc[city]]], columns=FEATURES)
+    return model.predict_proba(row)[0, 1] * 100
 
-if st.button("Check risk"):
-    if not day1 <= day3 <= day7:
-        st.error("The 3-day total cannot be less than today's rain, "
-                 "and the 7-day total cannot be less than the 3-day total.")
-    else:
-        info = data[data["city"] == city].iloc[0]
-        row = pd.DataFrame([[day1, day3, day7, info["elevation"],
-                             info["built_up"], info["density"]]],
-                           columns=FEATURES)
-        score = model.predict_proba(row)[0, 1]
 
-        if score >= 0.7:
-            st.error("High risk: avoid low-lying roads and follow official alerts.")
-        elif score >= 0.4:
-            st.warning("Medium risk: stay alert and check weather updates.")
-        else:
-            st.success("Low risk.")
-        st.write(f"Model risk score: {score * 100:.0f} out of 100")
+def level(score):
+    if score >= 70:
+        return "High", "#dc2626"
+    if score >= 40:
+        return "Medium", "#d97706"
+    return "Low", "#16a34a"
 
-        if city in ["Delhi", "Jabalpur"]:
-            st.info("This city has very few flood records, so the result is less reliable.")
 
-st.subheader("What the model relies on")
-st.bar_chart(pd.Series(model.feature_importances_, index=FEATURES))
-st.caption("School project, not an official flood warning.")
+st.sidebar.header("🌦️ Set the rainfall")
+city = st.sidebar.selectbox("City", list(COORDS))
+d1 = st.sidebar.slider("Rain today (mm)", 0, 500, 20)
+before2 = st.sidebar.slider("Rain in the 2 days before (mm)", 0, 800, 30)
+before4 = st.sidebar.slider("Rain in the 4 days before that (mm)", 0, 1000, 50)
+d3 = d1 + before2
+d7 = d3 + before4
+
+predict, compare, history, about = st.tabs(
+    ["🔍 Predict", "🗺️ Compare cities", "📊 History", "ℹ️ About"])
+
+with predict:
+    score = risk_score(city, d1, d3, d7)
+    name, colour = level(score)
+    st.markdown(f'<div class="card" style="background:{colour}">'
+                f'{city}: {name} risk</div>', unsafe_allow_html=True)
+    st.progress(int(score), text=f"Model risk score: {score:.0f} out of 100")
+    a, b, c = st.columns(3)
+    a.metric("Today", f"{d1} mm")
+    b.metric("3 days", f"{d3} mm")
+    c.metric("7 days", f"{d7} mm")
+    tips = {"Low": "Normal conditions. Keep drains free of litter.",
+            "Medium": "Check weather updates and avoid low-lying roads.",
+            "High": "Follow official alerts, move valuables up and avoid flooded roads."}
+    st.info(tips[name])
+    if city in ["Delhi", "Jabalpur"]:
+        st.warning("Very few flood records for this city, so this is less reliable.")
+
+with compare:
+    st.write("The same rainfall applied to all six cities:")
+    rows = []
+    for name_, (lat, lon) in COORDS.items():
+        s = risk_score(name_, d1, d3, d7)
+        rows.append({"city": name_, "lat": lat, "lon": lon,
+                     "score": round(s), "risk": level(s)[0], "color": level(s)[1]})
+    table = pd.DataFrame(rows)
+    st.map(table, latitude="lat", longitude="lon", color="color", size=30000)
+    st.bar_chart(table.set_index("city")["score"])
+    st.dataframe(table[["city", "score", "risk"]], hide_index=True)
+
+with history:
+    past = data[data["city"] == city]
+    st.subheader(f"Recorded flood days in {city}")
+    st.bar_chart(past.groupby(past["date"].dt.year)["flood"].sum())
+    st.subheader("Average daily rainfall by month (mm)")
+    st.line_chart(past.groupby(past["date"].dt.month)["rain_1day"].mean())
+
+with about:
+    st.write("**Model:** Random Forest, trained on 2015-2021 and tested on 2022-2023.")
+    st.write("**Test result:** caught 31 of 44 flood days, but with many false alarms.")
+    st.write("**Data:** Open-Meteo (rainfall), India Flood Inventory (flood records).")
+    st.subheader("What the model relies on")
+    st.bar_chart(pd.Series(model.feature_importances_, index=FEATURES))
+    st.caption("School project, not an official flood warning.")
