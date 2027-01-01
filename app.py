@@ -6,9 +6,24 @@ st.set_page_config(page_title="Flood Risk Detector", page_icon="🌧️", layout
 
 st.markdown("""
 <style>
-.stApp {background: linear-gradient(160deg, #0b1d33, #12395b, #0f5e73);}
+.stApp {background: linear-gradient(180deg, #075985, #0891b2) fixed;}
+.stApp::before {
+  content: ""; position: fixed; left: 0; right: 0; bottom: 0; height: 120px;
+  pointer-events: none;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='120'%3E%3Cpath fill='%23164e63' fill-opacity='1' d='M0 85q75-30 150 0t150 0t150 0t150 0V120H0Z'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='120'%3E%3Cpath fill='%230e7490' fill-opacity='1' d='M0 62q75-30 150 0t150 0t150 0t150 0V120H0Z'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='120'%3E%3Cpath fill='%2322d3ee' fill-opacity='0.5' d='M0 42q75-30 150 0t150 0t150 0t150 0V120H0Z'/%3E%3C/svg%3E");
+  background-repeat: repeat-x;
+  animation: waves 12s linear infinite;
+}
+@keyframes waves { to { background-position: -600px 0, 1200px 0, -1200px 0; } }
+header[data-testid="stHeader"] {background: transparent;}
+section[data-testid="stSidebar"] {background: #0c4a6e;}
+.block-container {padding-bottom: 140px;}
 .banner {padding: 28px; border-radius: 18px; text-align: center; color: white;
-         background: linear-gradient(90deg, #0369a1, #0891b2);}
+         background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.2);
+         backdrop-filter: blur(8px);}
 .card {padding: 22px; border-radius: 16px; text-align: center; color: white;
        font-size: 28px; font-weight: bold;}
 </style>
