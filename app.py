@@ -1,4 +1,5 @@
 import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 from sklearn.ensemble import RandomForestClassifier
 
@@ -31,8 +32,8 @@ section[data-testid="stSidebar"] {background: #0c4a6e;}
 <p>Machine learning for six Indian cities</p></div>
 """, unsafe_allow_html=True)
 
-FEATURES = ["rain_1day", "rain_3day", "rain_7day",
-            "elevation", "built_up", "density"]
+FEATURES = ["rain_1day", "rain_3day", "rain_7day", "elevation", "density",
+            "peak_hour_rain", "soil_moisture", "month"]
 COORDS = {"Mumbai": (19.076, 72.877), "Delhi": (28.614, 77.209),
           "Chennai": (13.083, 80.270), "Pune": (18.520, 73.857),
           "Bengaluru": (12.972, 77.595), "Jabalpur": (23.181, 79.987)}
@@ -40,7 +41,7 @@ COORDS = {"Mumbai": (19.076, 72.877), "Delhi": (28.614, 77.209),
 
 @st.cache_resource
 def load():
-    data = pd.read_csv("flood.csv", parse_dates=["date"])
+    data = pd.read_csv("flood_v2.csv", parse_dates=["date"])
     train = data[data["date"].dt.year <= 2021]
     model = RandomForestClassifier(n_estimators=200, max_depth=5,
                                    min_samples_leaf=20,
@@ -50,20 +51,24 @@ def load():
 
 
 data, model = load()
-info = data.groupby("city")[["elevation", "built_up", "density"]].first()
+info = data.groupby("city")[["elevation", "density"]].first()
 
 
 def risk_score(city, d1, d3, d7):
-    row = pd.DataFrame([[d1, d3, d7, *info.loc[city]]], columns=FEATURES)
+    row = pd.DataFrame([[d1, d3, d7, *info.loc[city], peak, soil, month]],
+                       columns=FEATURES)
     return model.predict_proba(row)[0, 1] * 100
 
 
+LEVELS = [(10, "Very low", "#22c55e"), (25, "Low", "#a3e635"),
+          (40, "Moderate", "#facc15"), (55, "High", "#f97316"),
+          (70, "Very high", "#ef4444"), (101, "Extreme", "#991b1b")]
+
+
 def level(score):
-    if score >= 70:
-        return "High", "#dc2626"
-    if score >= 40:
-        return "Medium", "#d97706"
-    return "Low", "#16a34a"
+    for limit, name, colour in LEVELS:
+        if score < limit:
+            return name, colour
 
 
 st.sidebar.header("🌦️ Set the rainfall")
@@ -71,6 +76,12 @@ city = st.sidebar.selectbox("City", list(COORDS))
 d1 = st.sidebar.slider("Rain today (mm)", 0, 500, 20)
 before2 = st.sidebar.slider("Rain in the 2 days before (mm)", 0, 800, 30)
 before4 = st.sidebar.slider("Rain in the 4 days before that (mm)", 0, 1000, 50)
+peak = st.sidebar.slider("Heaviest one-hour rain today (mm)", 0, 150, 5)
+soil = st.sidebar.slider("Soil moisture (0.05 dry, 0.50 soaked)", 0.05, 0.50, 0.30)
+month = st.sidebar.slider("Month (1 = January)", 1, 12, 7)
+if peak > d1:
+    st.sidebar.warning("One hour cannot exceed today's total, so today's total is used.")
+    peak = d1
 d3 = d1 + before2
 d7 = d3 + before4
 
@@ -87,10 +98,32 @@ with predict:
     a.metric("Today", f"{d1} mm")
     b.metric("3 days", f"{d3} mm")
     c.metric("7 days", f"{d7} mm")
-    tips = {"Low": "Normal conditions. Keep drains free of litter.",
-            "Medium": "Check weather updates and avoid low-lying roads.",
-            "High": "Follow official alerts, move valuables up and avoid flooded roads."}
+    calm = "Normal conditions. Keep drains free of litter."
+    care = "Check weather updates and avoid low-lying roads."
+    danger = "Follow official alerts, move valuables up and avoid flooded roads."
+    tips = {"Very low": calm, "Low": calm, "Moderate": care,
+            "High": care, "Very high": danger, "Extreme": danger}
     st.info(tips[name])
+    if score >= 70:
+        st.error("🚨 WARNING: act now and follow official alerts.")
+    elif score >= 40:
+        st.warning("👀 WATCH: stay alert. Many watches do not end in a flood.")
+    else:
+        st.success("No alert.")
+
+    st.subheader("📱 Demo alert message")
+    if score < 40:
+        st.write("Raise the rainfall sliders to reach Watch or Warning level.")
+    elif st.button("Send demo alert"):
+        kind = "WARNING" if score >= 70 else "WATCH"
+        message = (f"[DEMO ONLY] Flood {kind} for {city}. "
+                   f"Rain today: {d1} mm. {tips[name]}")
+        st.toast(message, icon="🚨")
+        st.session_state.setdefault("alerts", []).insert(0, message)
+    if st.session_state.get("alerts"):
+        st.caption("Demo messages in this session (nothing is really sent):")
+        for m in st.session_state["alerts"][:5]:
+            st.info("💬 " + m)
     if city in ["Delhi", "Jabalpur"]:
         st.warning("Very few flood records for this city, so this is less reliable.")
 
@@ -102,7 +135,43 @@ with compare:
         rows.append({"city": name_, "lat": lat, "lon": lon,
                      "score": round(s), "risk": level(s)[0], "color": level(s)[1]})
     table = pd.DataFrame(rows)
-    st.map(table, latitude="lat", longitude="lon", color="color", size=30000)
+    fig = go.Figure()
+    hover = table["city"] + ": " + table["risk"] + " (" + table["score"].astype(str) + ")"
+    states = {"Rajasthan": (26.6, 73.8), "Gujarat": (22.7, 71.6),
+              "Madhya Pradesh": (24.2, 77.8), "Maharashtra": (20.2, 76.2),
+              "Uttar Pradesh": (27.1, 80.6), "Bihar": (25.8, 85.6),
+              "West Bengal": (23.4, 87.9), "Odisha": (20.5, 84.4),
+              "Telangana": (17.9, 79.2), "Andhra Pradesh": (15.4, 78.8),
+              "Karnataka": (14.9, 75.8), "Tamil Nadu": (11.0, 78.4),
+              "Kerala": (10.0, 76.6), "Punjab": (30.9, 75.4), "Assam": (26.3, 92.8)}
+    fig.add_trace(go.Scattermapbox(
+        lat=[p[0] for p in states.values()], lon=[p[1] for p in states.values()],
+        mode="text", text=list(states), hoverinfo="skip",
+        textfont=dict(size=11, color="white")))
+    for size, opacity in [(46, 0.3), (28, 0.5), (12, 1.0)]:  # glow effect
+        fig.add_trace(go.Scattermapbox(
+            lat=table["lat"], lon=table["lon"], mode="markers",
+            marker=dict(size=size, color=table["color"], opacity=opacity),
+            text=hover, hoverinfo="text"))
+    fig.add_trace(go.Scattermapbox(
+        lat=table["lat"], lon=table["lon"], mode="text", hoverinfo="skip",
+        text=table["city"] + " " + table["score"].astype(str),
+        textposition=["middle left", "top center", "middle right",
+                      "middle right", "middle left", "top center"],
+        textfont=dict(size=14, color="yellow")))
+    tiles = ("https://server.arcgisonline.com/ArcGIS/rest/services/"
+             "World_Imagery/MapServer/tile/{z}/{y}/{x}")
+    fig.update_layout(
+        mapbox=dict(style="carto-darkmatter", center=dict(lat=21, lon=79), zoom=3.8,
+                    layers=[dict(below="traces", sourcetype="raster", source=[tiles],
+                                 sourceattribution="Imagery: Esri")]),
+        height=600, margin=dict(l=0, r=0, t=0, b=0), showlegend=False,
+        paper_bgcolor="rgba(0,0,0,0)")
+    st.plotly_chart(fig, use_container_width=True)
+    st.markdown(" ".join(
+        f'<span style="background:{c};color:black;padding:4px 10px;'
+        f'border-radius:8px;display:inline-block;margin:3px">{n}</span>'
+        for _, n, c in LEVELS), unsafe_allow_html=True)
     st.bar_chart(table.set_index("city")["score"])
     st.dataframe(table[["city", "score", "risk"]], hide_index=True)
 
@@ -115,7 +184,8 @@ with history:
 
 with about:
     st.write("**Model:** Random Forest, trained on 2015-2021 and tested on 2022-2023.")
-    st.write("**Test result:** caught 31 of 44 flood days, but with many false alarms.")
+    st.write("**Test result, 44 flood days:** Watch (40+) caught 32 with 622 false alarms. "
+             "Warning (70+) caught 20 with 187 false alarms.")
     st.write("**Data:** Open-Meteo (rainfall), India Flood Inventory (flood records).")
     st.subheader("What the model relies on")
     st.bar_chart(pd.Series(model.feature_importances_, index=FEATURES))
