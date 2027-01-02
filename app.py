@@ -22,14 +22,36 @@ st.markdown("""
 header[data-testid="stHeader"] {background: transparent;}
 section[data-testid="stSidebar"] {background: #0c4a6e;}
 .block-container {padding-bottom: 140px;}
-.banner {padding: 28px; border-radius: 18px; text-align: center; color: white;
-         background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.2);
-         backdrop-filter: blur(8px);}
+.topbar {display: flex; align-items: center; gap: 12px; padding: 14px 22px;
+         background: #0f2f3d; border-radius: 14px; color: white;
+         font-weight: 800; letter-spacing: 1px; margin-bottom: 16px;}
+.hero {padding: 38px; border-radius: 22px; color: white;
+       background: linear-gradient(120deg, #0f2f3d, #14586a, #168a8a);
+       box-shadow: 0 10px 30px rgba(0,0,0,0.25);}
+.hero small {color: #99f6e4; letter-spacing: 3px; font-weight: 700;}
+.hero h1 {color: white; font-size: 2.6rem; padding: 12px 0;}
+.pill {display: inline-block; padding: 7px 14px; margin: 4px 6px 0 0;
+       border: 1px solid rgba(255,255,255,0.3); border-radius: 30px; font-size: 14px;}
+.stats {display: flex; flex-wrap: wrap; gap: 14px; margin: 18px 0;}
+.stat {flex: 1; min-width: 150px; padding: 18px; border-radius: 16px;
+       background: #ccfbf1; color: #0f2f3d; box-shadow: 0 6px 18px rgba(0,0,0,0.2);}
+.stat b {display: block; font-size: 30px;}
 .card {padding: 22px; border-radius: 16px; text-align: center; color: white;
        font-size: 28px; font-weight: bold;}
+button[data-baseweb="tab"] {padding: 6px 16px; border-radius: 20px;}
 </style>
-<div class="banner"><h1>🌧️ AI Urban Flood Risk Detector</h1>
-<p>Machine learning for six Indian cities</p></div>
+<div class="topbar">🌊 AQUASHIELD AI</div>
+<div class="hero"><small>AQUA SHIELD</small>
+<h1>Urban Flood Risk Detector</h1>
+<p>A machine learning prototype that screens six Indian cities for flood risk
+using rainfall, soil moisture, season and city features.</p>
+<span class="pill">📍 Six Indian cities</span><span class="pill">🤖 Random Forest</span>
+<span class="pill">📊 Historical data</span><span class="pill">🎓 Educational prototype</span></div>
+<div class="stats">
+<div class="stat">🏙️<b>6</b>Cities</div>
+<div class="stat">🧩<b>8</b>Model inputs</div>
+<div class="stat">📅<b>9</b>Years of data</div>
+<div class="stat">🌊<b>244</b>Flood days recorded</div></div>
 """, unsafe_allow_html=True)
 
 FEATURES = ["rain_1day", "rain_3day", "rain_7day", "elevation", "density",
@@ -153,12 +175,14 @@ with compare:
             lat=table["lat"], lon=table["lon"], mode="markers",
             marker=dict(size=size, color=table["color"], opacity=opacity),
             text=hover, hoverinfo="text"))
-    fig.add_trace(go.Scattermapbox(
-        lat=table["lat"], lon=table["lon"], mode="text", hoverinfo="skip",
-        text=table["city"] + " " + table["score"].astype(str),
-        textposition=["middle left", "top center", "middle right",
-                      "middle right", "middle left", "top center"],
-        textfont=dict(size=14, color="yellow")))
+    positions = {"Mumbai": "middle left", "Delhi": "top center",
+                 "Chennai": "middle right", "Pune": "middle right",
+                 "Bengaluru": "middle left", "Jabalpur": "top center"}
+    for r in table.itertuples():  # one label position per layer
+        fig.add_trace(go.Scattermapbox(
+            lat=[r.lat], lon=[r.lon], mode="text", hoverinfo="skip",
+            text=[f"{r.city} {r.score}"], textposition=positions[r.city],
+            textfont=dict(size=14, color="yellow")))
     tiles = ("https://server.arcgisonline.com/ArcGIS/rest/services/"
              "World_Imagery/MapServer/tile/{z}/{y}/{x}")
     fig.update_layout(
